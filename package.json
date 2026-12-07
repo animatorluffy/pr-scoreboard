@@ -1,0 +1,33 @@
+{
+  "name": "pr-scoreboard",
+  "version": "0.1.0",
+  "description": "See your open-source pull requests in one place: how many got merged, and what each open one is waiting on (a review, failing tests, the CLA, or your reply).",
+  "type": "module",
+  "bin": {
+    "pr-scoreboard": "bin/cli.js"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": [
+    "github",
+    "pull-request",
+    "open-source",
+    "contributing",
+    "hacktoberfest",
+    "cli",
+    "dashboard",
+    "cla"
+  ],
+  "author": "animatorluffy",
+  "license": "MIT"
+}
