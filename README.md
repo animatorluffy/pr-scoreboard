@@ -2,13 +2,13 @@
 
 See all your pull requests to other people's GitHub projects in one place, and what each one is waiting on.
 
-When you contribute to open source, your pull requests (PRs) end up spread across many projects. It is easy to miss a maintainer's reply, a bot asking you to sign something, or a test that failed. `pr-scoreboard` checks all of them and tells you which ones need **you**.
+When you contribute to open source, your pull requests (PRs: changes you send to other people's projects) end up spread across many projects. It is easy to miss a reply from a maintainer (one of the people who run a project), a bot asking you to sign something, or a test that failed. `pr-scoreboard` checks all of them and tells you which ones need **you**.
 
 ## What it shows
 
-- **Your score:** how many of your pull requests got merged, with optional progress toward a goal (like 100).
+- **Your score:** how many of your pull requests got merged (accepted into the project), with optional progress toward a goal (like 100).
 - **Your turn:** open pull requests that wait on you, and what to do next.
-- **Waiting on maintainers:** open pull requests that wait on the project's maintainers (the people who review and merge changes), with a hint when it is OK to ask for an update.
+- **Waiting on maintainers:** open pull requests that wait on the project's maintainers, with a hint when it is OK to ask for an update.
 - **Recently merged:** your latest wins.
 
 It only **reads** from GitHub. It never comments, changes or merges anything.
@@ -26,22 +26,24 @@ npx pr-scoreboard <your GitHub username>
 
 `npx` downloads the tool and runs it in one step. The first time, it asks `Ok to proceed? (y)`. Type `y` and press Enter.
 
+> **Windows PowerShell:** if you see *"running scripts is disabled on this system"*, type `npx.cmd` instead of `npx`. It is the same tool, started in a way PowerShell allows.
+
 Working toward a goal, like 100 merged pull requests this year? Add `--goal` and `--since`:
 
 ```sh
 npx pr-scoreboard <your GitHub username> --goal 100 --since 2026-01-01
 ```
 
-> **Windows PowerShell:** if you see *"running scripts is disabled on this system"*, type `npx.cmd` instead of `npx`.
-
 ## Example
+
+This is what `npx pr-scoreboard your-name --goal 100 --since 2026-01-01` might show (the projects are made up):
 
 ```text
 @your-name: pull requests to other people's projects
 
-  Merged   3 / 100  [█░░░░░░░░░░░░░░░░░░░] 3%  (since 2026-12-01)
+  Merged   3 / 100  [█░░░░░░░░░░░░░░░░░░░] 3%  (since 2026-01-01)
   Open     3
-  Closed without merging  0  (since 2026-12-01)
+  Closed without merging  0  (since 2026-01-01)
 
 Your turn (2)
   ! example-org/web-app #512  fix: keep the theme after reload
@@ -67,7 +69,8 @@ Recently merged
 **How to read it:**
 
 - `!` means **your turn**: do the thing on the next line.
-- `•` means **waiting on maintainers**: nothing to do for now. The smaller `•` lines under it are extra notes.
+- `•` at the start means **waiting on maintainers**: nothing to do for now.
+- Indented `•` lines under any pull request are **extra notes**.
 - `✓` means **merged**.
 - Each pull request ends with its link, so you can open it in your browser.
 
@@ -80,9 +83,9 @@ Each open pull request gets **one** main answer: the first one in these lists th
 | Answer | What it means, and what to do |
 | --- | --- |
 | **Sign the CLA** | The project wants you to sign a CLA (Contributor License Agreement), a short legal form that lets them use your code. Open the pull request and follow the link the CLA bot posted. |
-| **Fix the merge conflicts** | Someone changed the same lines as you since you started, so GitHub cannot combine the two. Update your branch from the project's main branch and fix the conflicting lines. |
+| **Fix the merge conflicts** | Someone changed the same lines as you since you started, so GitHub cannot combine the two. Update your branch from the project's latest code and fix the conflicting lines. For simple cases, GitHub shows a **Resolve conflicts** button on the pull request page. |
 | **Fix the failing checks** | Checks are the automatic tests GitHub runs on your pull request. Open the pull request, see which check failed, and fix it. |
-| **@someone asked for changes** | A reviewer asked you to change something. Make the changes, push them, and reply to the reviewer. |
+| **@someone asked for changes** | A reviewer asked you to change something. Make the changes, push (upload) them to your branch, and reply to the reviewer. |
 | **@someone commented** | A person (not a bot) wrote the last comment. Reply to them. |
 | **It is still a draft** | You marked it as a draft (not finished). Click "Ready for review" when it is done. |
 
@@ -98,9 +101,9 @@ Each open pull request gets **one** main answer: the first one in these lists th
 
 | Note | What it means |
 | --- | --- |
-| **Tests have not run yet** | Many projects only run tests for first-time contributors after a maintainer approves it. That is normal. You do not need to do anything. |
+| **Tests have not run yet** | Many projects only run the tests for a first-time contributor's pull request after a maintainer allows it. That is normal. You do not need to do anything. |
 | **Checks are still running** | The tests are running right now. Check again later. |
-| **No activity for 14+ days** | It has been quiet for two weeks. A short, polite comment such as *"Is there anything I can do to help get this reviewed?"* is OK. |
+| **No activity for 14+ days** | Only for pull requests waiting on maintainers. It has been quiet for two weeks, so a short, polite comment such as *"Is there anything I can do to help get this reviewed?"* is OK. |
 
 ## What counts
 
@@ -123,7 +126,7 @@ Each open pull request gets **one** main answer: the first one in these lists th
 
 ## Checking more than 8 pull requests
 
-GitHub allows 60 requests an hour without logging in, and checking one pull request takes about 6. So without a token, only your **8** most recently updated open pull requests are checked. The rest are listed under "Not checked".
+GitHub allows 60 requests an hour without logging in, and checking one pull request takes about 6. So without a token, only your **8** most recently updated open pull requests are checked. The rest are listed under "Not checked". With many open pull requests, that also means you can run it about once an hour. If you see *"GitHub rate limit reached"*, wait an hour or use a token.
 
 A **token** is like a password that lets a program read GitHub as you, with a much higher limit (5,000 requests an hour). Set it in the `GITHUB_TOKEN` environment variable before you run `pr-scoreboard`.
 
@@ -137,7 +140,7 @@ $env:GITHUB_TOKEN = gh auth token   # PowerShell
 export GITHUB_TOKEN=$(gh auth token)   # bash / zsh
 ```
 
-**Otherwise**, create one on GitHub: go to *Settings → Developer settings → Personal access tokens* ([github.com/settings/tokens](https://github.com/settings/tokens)), create a **fine-grained token**, and give it read-only access to public repositories. It needs no other permissions. Then set it the same way, for example `$env:GITHUB_TOKEN = "paste-your-token-here"` in PowerShell. Keep it secret, like a password.
+**Otherwise**, create one on GitHub: go to *Settings → Developer settings → Personal access tokens → Fine-grained tokens* ([direct link](https://github.com/settings/personal-access-tokens)), click **Generate new token**, and under *Repository access* choose **Public repositories**. It needs no other permissions. Then set it the same way, for example `$env:GITHUB_TOKEN = "paste-your-token-here"` in PowerShell. Keep it secret, like a password.
 
 The variable only lasts until you close that terminal window. The token is only sent to `api.github.com`. With a token set, you can leave out the username, and it shows your own pull requests.
 

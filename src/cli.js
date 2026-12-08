@@ -16,12 +16,14 @@ Usage:
 
 Options:
   --goal <n>         show progress toward a number of merged pull requests
-  --since <date>     count only pull requests merged on or after this date (YYYY-MM-DD)
+  --since <date>     count merged and closed pull requests only from this date (YYYY-MM-DD)
   --json             print the result as JSON
   -h, --help         show this help
   -v, --version      show the version
 
-Set GITHUB_TOKEN to raise GitHub's rate limit (60 requests an hour without it).`;
+Without a token, GitHub allows 60 requests an hour, so only your 8 most
+recently updated open pull requests are checked. Set GITHUB_TOKEN to check
+all of them. With GITHUB_TOKEN set, you can leave out the username.`;
 
 // Each open pull request needs about 6 requests. Without a token GitHub
 // allows 60 an hour, so only the most recently updated ones are checked.
