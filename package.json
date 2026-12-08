@@ -1,6 +1,6 @@
 {
   "name": "pr-scoreboard",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "See your open-source pull requests in one place: how many got merged, and what each open one is waiting on (a review, failing tests, the CLA, or your reply).",
   "type": "module",
   "bin": {

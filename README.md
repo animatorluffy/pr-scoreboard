@@ -1,26 +1,30 @@
 # pr-scoreboard
 
-You opened pull requests to other people's open source projects. Now what?
+See all your pull requests to other people's GitHub projects in one place, and what each one is waiting on.
 
-`pr-scoreboard` shows all of them in one place:
+When you contribute to open source, your pull requests (PRs) end up spread across many projects. It is easy to miss a maintainer's reply, a bot asking you to sign something, or a test that failed. `pr-scoreboard` checks all of them and tells you which ones need **you**.
 
-- **Your score:** how many of your pull requests got merged, with optional progress toward a goal.
-- **Your turn:** the open pull requests that wait on **you**. For example a maintainer replied, asked for changes, the CLA is not signed, a check is failing, or there are merge conflicts.
-- **Waiting on maintainers:** the ones that wait on **them**, with a hint when it is OK to ask politely for an update.
+## What it shows
 
-It also tells you when your tests **have not run yet** because a maintainer has to approve them first. That is normal for first-time contributors, but easy to miss.
+- **Your score:** how many of your pull requests got merged, with optional progress toward a goal (like 100).
+- **Your turn:** open pull requests that wait on you, and what to do next.
+- **Waiting on maintainers:** open pull requests that wait on the project's maintainers (the people who review and merge changes), with a hint when it is OK to ask for an update.
+- **Recently merged:** your latest wins.
+
+It only **reads** from GitHub. It never comments, changes or merges anything.
 
 ## How to use it
 
 You need [Node.js](https://nodejs.org) 18 or newer. There is nothing else to install.
 
-Open a terminal (PowerShell, Terminal, or the terminal in your code editor) and type `npx pr-scoreboard` followed by your GitHub username:
+1. Open a terminal: PowerShell or Terminal, or the terminal in your code editor.
+2. Type `npx pr-scoreboard`, a space, and your GitHub username, then press Enter:
 
 ```sh
 npx pr-scoreboard <your GitHub username>
 ```
 
-The first time, npx asks `Ok to proceed? (y)`. Type `y` and press Enter.
+`npx` downloads the tool and runs it in one step. The first time, it asks `Ok to proceed? (y)`. Type `y` and press Enter.
 
 Working toward a goal, like 100 merged pull requests this year? Add `--goal` and `--since`:
 
@@ -60,48 +64,70 @@ Recently merged
   ✓ example-org/icons #33  fix: correct the size of the close icon  (6 days ago)
 ```
 
+**How to read it:**
+
+- `!` means **your turn**: do the thing on the next line.
+- `•` means **waiting on maintainers**: nothing to do for now. The smaller `•` lines under it are extra notes.
+- `✓` means **merged**.
+- Each pull request ends with its link, so you can open it in your browser.
+
 ## What the answers mean
 
-**Your turn**, in the order they are checked:
+Each open pull request gets **one** main answer: the first one in these lists that applies.
 
-| Answer | What to do |
+**Your turn:**
+
+| Answer | What it means, and what to do |
 | --- | --- |
-| **Sign the CLA** | The project needs a Contributor License Agreement. Open the pull request and follow the CLA bot's link. |
-| **Fix the merge conflicts** | Your branch clashes with newer changes. Update your branch from the project's main branch and fix the conflicts. |
-| **Fix the failing checks** | Open the pull request, look at the failing checks, and fix them. |
-| **@someone asked for changes** | Make the changes, push them, and reply to the reviewer. |
-| **@someone commented** | A person (not a bot) wrote last. Reply to them. |
-| **It is still a draft** | Mark it "Ready for review" when it is done. |
+| **Sign the CLA** | The project wants you to sign a CLA (Contributor License Agreement), a short legal form that lets them use your code. Open the pull request and follow the link the CLA bot posted. |
+| **Fix the merge conflicts** | Someone changed the same lines as you since you started, so GitHub cannot combine the two. Update your branch from the project's main branch and fix the conflicting lines. |
+| **Fix the failing checks** | Checks are the automatic tests GitHub runs on your pull request. Open the pull request, see which check failed, and fix it. |
+| **@someone asked for changes** | A reviewer asked you to change something. Make the changes, push them, and reply to the reviewer. |
+| **@someone commented** | A person (not a bot) wrote the last comment. Reply to them. |
+| **It is still a draft** | You marked it as a draft (not finished). Click "Ready for review" when it is done. |
 
 **Waiting on maintainers:**
 
-| Answer | Meaning |
+| Answer | What it means |
 | --- | --- |
 | **Waiting for a review** | Nobody has reviewed it yet. |
-| **Approved** | A reviewer approved it, and it waits for someone to merge it. |
-| **You pushed changes after the review** | The reviewer has to look again. |
+| **Approved** | A reviewer approved it. It waits for someone to merge it. |
+| **You pushed changes after @someone asked for them** | The reviewer has to look again. |
 
-After 14 days without activity, it suggests a short, polite comment asking whether you can help get it reviewed.
+**Extra notes** that can appear under a pull request:
+
+| Note | What it means |
+| --- | --- |
+| **Tests have not run yet** | Many projects only run tests for first-time contributors after a maintainer approves it. That is normal. You do not need to do anything. |
+| **Checks are still running** | The tests are running right now. Check again later. |
+| **No activity for 14+ days** | It has been quiet for two weeks. A short, polite comment such as *"Is there anything I can do to help get this reviewed?"* is OK. |
 
 ## What counts
 
-- Only pull requests **you** opened, to repositories **not** under your own account. Pull requests to organizations you belong to do count.
-- **Merged** counts all merged pull requests, or only those merged on or after `--since`.
-- Bots (CLA bots, CI bots, welcome bots) are ignored when it works out who wrote last.
+- **Only pull requests you opened, to projects you do not own.** Pull requests to your own repositories are not counted. Pull requests to organizations you belong to are.
+- **Merged** counts every merged pull request. With `--since`, only those merged on or after that date.
+- **Closed without merging** counts pull requests that were closed and not merged. With `--since`, only those closed on or after that date.
+- **Open** pull requests are always all shown, whatever `--since` says.
+- **Public projects only**, unless you set a token (see below). With a token, pull requests in private projects that the token can see are counted too.
+- **Bots are ignored** when it works out who wrote last, including bots that use normal-looking accounts, like CLA bots.
 
 ## Options
 
 | Option | What it does |
 | --- | --- |
-| `--goal <n>` | Show progress toward a number of merged pull requests. |
-| `--since <YYYY-MM-DD>` | Count only pull requests merged (or closed) on or after this date. |
-| `--json` | Print the full result as JSON. |
-| `-h`, `--help` | Show help. |
+| `--goal <n>` | Show progress toward a number of merged pull requests, for example `--goal 100`. |
+| `--since <YYYY-MM-DD>` | Count merged and closed pull requests only from this date, for example `--since 2026-01-01`. |
+| `--json` | Print the result as JSON (a format other programs can read) instead of text. |
+| `-h`, `--help` | Show the help. |
 | `-v`, `--version` | Show the version. |
 
-## GitHub rate limit
+## Checking more than 8 pull requests
 
-Each open pull request takes about 6 requests to check. Without a token, GitHub allows 60 requests an hour, so only your **8** most recently updated open pull requests are checked, and the rest are listed as "Not checked". To check all of them, set `GITHUB_TOKEN`. If you use the GitHub CLI:
+GitHub allows 60 requests an hour without logging in, and checking one pull request takes about 6. So without a token, only your **8** most recently updated open pull requests are checked. The rest are listed under "Not checked".
+
+A **token** is like a password that lets a program read GitHub as you, with a much higher limit (5,000 requests an hour). Set it in the `GITHUB_TOKEN` environment variable before you run `pr-scoreboard`.
+
+**If you use the GitHub CLI (`gh`)**, it can give you its token:
 
 ```powershell
 $env:GITHUB_TOKEN = gh auth token   # PowerShell
@@ -111,15 +137,19 @@ $env:GITHUB_TOKEN = gh auth token   # PowerShell
 export GITHUB_TOKEN=$(gh auth token)   # bash / zsh
 ```
 
-The token is only sent to `api.github.com`. If you set a token and leave out the username, it shows your own pull requests.
+**Otherwise**, create one on GitHub: go to *Settings → Developer settings → Personal access tokens* ([github.com/settings/tokens](https://github.com/settings/tokens)), create a **fine-grained token**, and give it read-only access to public repositories. It needs no other permissions. Then set it the same way, for example `$env:GITHUB_TOKEN = "paste-your-token-here"` in PowerShell. Keep it secret, like a password.
+
+The variable only lasts until you close that terminal window. The token is only sent to `api.github.com`. With a token set, you can leave out the username, and it shows your own pull requests.
 
 ## Limits
 
-It works from what GitHub reports, so it cannot see review comments left in other places, like a chat server or a mailing list. Some projects use their own bots or labels to say what a pull request needs, and those are not read. It looks at up to 100 open pull requests, the most recently updated first.
+- It only knows what GitHub reports. It cannot see replies in other places, like a chat server or a mailing list, or rules that projects keep in their own labels and bots.
+- It looks at up to 100 open pull requests, the most recently updated first.
+- If GitHub will not show a pull request's details, it says "Could not read this pull request." Open the link to look yourself.
 
 ## See also
 
-[can-i-contribute](https://www.npmjs.com/package/can-i-contribute) checks a project **before** you start: its AI rules, its contributor checklist, and whether the issue is still free.
+[can-i-contribute](https://www.npmjs.com/package/can-i-contribute) checks a project **before** you start: whether it allows AI help, what its contributor rules are, and whether the issue is still free.
 
 ## License
 
