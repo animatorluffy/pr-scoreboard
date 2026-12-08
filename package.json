@@ -29,5 +29,13 @@
     "cla"
   ],
   "author": "animatorluffy",
-  "license": "MIT"
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/animatorluffy/pr-scoreboard.git"
+  },
+  "bugs": {
+    "url": "https://github.com/animatorluffy/pr-scoreboard/issues"
+  },
+  "homepage": "https://github.com/animatorluffy/pr-scoreboard#readme"
 }
