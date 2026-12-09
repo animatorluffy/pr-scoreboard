@@ -134,10 +134,10 @@ It follows GitHub's light or dark look by itself. It shows your merged count, th
      card:
        runs-on: ubuntu-latest
        steps:
-         - uses: actions/checkout@v4
-         - uses: actions/setup-node@v4
+         - uses: actions/checkout@v7
+         - uses: actions/setup-node@v7
            with:
-             node-version: 20
+             node-version: 24
          - run: npx -y pr-scoreboard ${{ github.repository_owner }} --goal 100 --since 2026-01-01 --card pr-scoreboard.svg
            env:
              GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
