@@ -10,6 +10,7 @@ When you contribute to open source, your pull requests (PRs: changes you send to
 - **Your turn:** open pull requests that wait on you, and what to do next.
 - **Waiting on maintainers:** open pull requests that wait on the project's maintainers, with a hint when it is OK to ask for an update.
 - **Recently merged:** your latest wins.
+- **A profile card** (optional): a picture of your score for your GitHub profile, which can update itself every day. See [Show your score on your GitHub profile](#show-your-score-on-your-github-profile).
 
 It only **reads** from GitHub. It never comments, changes or merges anything.
 
@@ -105,6 +106,57 @@ Each open pull request gets **one** main answer: the first one in these lists th
 | **Checks are still running** | The tests are running right now. Check again later. |
 | **No activity for 14+ days** | Only for pull requests waiting on maintainers. It has been quiet for two weeks, so a short, polite comment such as *"Is there anything I can do to help get this reviewed?"* is OK. |
 
+## Show your score on your GitHub profile
+
+`--card` saves your score as a small picture (an SVG file) instead of printing the report:
+
+```sh
+npx pr-scoreboard <your GitHub username> --goal 100 --since 2026-01-01 --card pr-scoreboard.svg
+```
+
+![Example card](https://raw.githubusercontent.com/animatorluffy/pr-scoreboard/main/docs/example-card.svg)
+
+It follows GitHub's light or dark look by itself. It shows your merged count, the goal bar, how many are open or closed without merging, and your last 3 merged pull requests. It skips the per-pull-request checks, so it uses only 4 GitHub requests.
+
+**To show it on your profile and keep it up to date**, use your profile repository: the repository with the same name as your username (`<you>/<you>`), whose `README.md` GitHub shows on your profile page. Create it on GitHub if you do not have one.
+
+1. In that repository, add the file `.github/workflows/pr-scoreboard.yml` with this content. Change `--goal` and `--since` to yours, or remove them:
+
+   ```yaml
+   name: PR scoreboard card
+   on:
+     schedule:
+       - cron: '0 6 * * *' # every day at 06:00 UTC
+     workflow_dispatch: # lets you run it by hand from the Actions tab
+   permissions:
+     contents: write
+   jobs:
+     card:
+       runs-on: ubuntu-latest
+       steps:
+         - uses: actions/checkout@v4
+         - uses: actions/setup-node@v4
+           with:
+             node-version: 20
+         - run: npx -y pr-scoreboard ${{ github.repository_owner }} --goal 100 --since 2026-01-01 --card pr-scoreboard.svg
+           env:
+             GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+         - run: |
+             git config user.name "github-actions[bot]"
+             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+             git add pr-scoreboard.svg
+             git diff --cached --quiet || (git commit -m "Update PR scoreboard card" && git push)
+   ```
+
+2. Open the **Actions** tab of that repository, pick **PR scoreboard card**, and click **Run workflow**. After a minute, `pr-scoreboard.svg` appears in the repository.
+3. Add this line to the repository's `README.md`:
+
+   ```markdown
+   [![My open-source pull requests](pr-scoreboard.svg)](https://www.npmjs.com/package/pr-scoreboard)
+   ```
+
+From then on, the card updates once a day. The token in the workflow is the one GitHub gives every workflow run; you do not need to create one.
+
 ## What counts
 
 - **Only pull requests you opened, to projects you do not own.** Pull requests to your own repositories are not counted. Pull requests to organizations you belong to are.
@@ -120,6 +172,7 @@ Each open pull request gets **one** main answer: the first one in these lists th
 | --- | --- |
 | `--goal <n>` | Show progress toward a number of merged pull requests, for example `--goal 100`. |
 | `--since <YYYY-MM-DD>` | Count merged and closed pull requests only from this date, for example `--since 2026-01-01`. |
+| `--card <file.svg>` | Save a card (an SVG picture) of your score for your GitHub profile, instead of printing the report. |
 | `--json` | Print the result as JSON (a format other programs can read) instead of text. |
 | `-h`, `--help` | Show the help. |
 | `-v`, `--version` | Show the version. |

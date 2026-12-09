@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { renderCard } from './card.js';
 import { createClient, GitHubError, repoFromApiUrl } from './github.js';
 import { ago, waitingOn } from './status.js';
 
@@ -13,10 +14,13 @@ the CLA, or your reply).
 Usage:
   pr-scoreboard <github-username>
   pr-scoreboard <github-username> --goal 100 --since 2026-01-01
+  pr-scoreboard <github-username> --goal 100 --card scoreboard.svg
 
 Options:
   --goal <n>         show progress toward a number of merged pull requests
   --since <date>     count merged and closed pull requests only from this date (YYYY-MM-DD)
+  --card <file>      save a card (SVG picture) for your GitHub profile README
+                     instead of printing the report
   --json             print the result as JSON
   -h, --help         show this help
   -v, --version      show the version
@@ -39,6 +43,8 @@ export function parseArgs(argv) {
     else if (arg === '-v' || arg === '--version') options.version = true;
     else if (arg === '--goal') options.goal = argv[++i];
     else if (arg.startsWith('--goal=')) options.goal = arg.slice('--goal='.length);
+    else if (arg === '--card') options.card = argv[++i];
+    else if (arg.startsWith('--card=')) options.card = arg.slice('--card='.length);
     else if (arg === '--since') options.since = argv[++i];
     else if (arg.startsWith('--since=')) options.since = arg.slice('--since='.length);
     else rest.push(arg);
@@ -157,6 +163,11 @@ export async function run(
     return 1;
   }
 
+  if (options.card !== undefined && !/\.svg$/i.test(options.card)) {
+    stderr.write('--card needs a file name ending in .svg, for example --card scoreboard.svg\n');
+    return 1;
+  }
+
   const token = env.GITHUB_TOKEN || env.GH_TOKEN;
   const client = createClient({ token, fetchImpl });
 
@@ -190,7 +201,8 @@ export async function run(
     };
 
     const openItems = openSearch.items.map(toEntry);
-    const checkCount = token ? openItems.length : Math.min(openItems.length, DETAIL_LIMIT_WITHOUT_TOKEN);
+    // The card shows only counts, so it skips the per-pull-request checks.
+    const checkCount = options.card ? 0 : token ? openItems.length : Math.min(openItems.length, DETAIL_LIMIT_WITHOUT_TOKEN);
     const checked = await mapLimit(openItems.slice(0, checkCount), 4, async (entry) => {
       const details = await client.getPullRequestDetails(entry.owner, entry.name, entry.number);
       if (!details) return { ...entry, turn: 'unknown', text: 'Could not read this pull request.', notes: [] };
@@ -223,6 +235,12 @@ export async function run(
       closedWithoutMerge: closedSearch.total,
     };
 
+    if (options.card) {
+      writeFileSync(options.card, renderCard(result), 'utf8');
+      const goalText = goal ? ` of ${goal}` : '';
+      stdout.write(`Saved ${options.card}: ${result.merged.count}${goalText} merged, ${result.open.count} open.\n`);
+      return 0;
+    }
     if (options.json) stdout.write(`${JSON.stringify(result, null, 2)}\n`);
     else stdout.write(`${render(result, painter(stdout.isTTY && !env.NO_COLOR))}\n`);
     return 0;
