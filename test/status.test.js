@@ -116,3 +116,26 @@ test('notes: tests waiting for approval, running checks, and a nudge after 14 qu
   const quietButYourTurn = check({ pr: pr({ updated_at: '2026-11-20T12:00:00Z', draft: true }) });
   assert.deepEqual(quietButYourTurn.notes, []);
 });
+
+test('a "Comment" review from a maintainer is your turn, with text or only line comments', () => {
+  const withText = check({ pr: pr(), reviews: [review('maint', 'COMMENTED', { body: 'Could you rename this?' })] });
+  assert.equal(withText.turn, 'you');
+  assert.equal(withText.code, 'reply');
+  const lineCommentsOnly = check({ pr: pr(), reviews: [review('maint', 'COMMENTED')] });
+  assert.equal(lineCommentsOnly.code, 'reply');
+  // Your own answer to the line comments hands it back to the maintainers.
+  const answered = check({
+    pr: pr(),
+    reviews: [review('maint', 'COMMENTED'), review('me', 'COMMENTED', { submitted_at: '2026-12-04T12:00:00Z' })],
+  });
+  assert.equal(answered.turn, 'maintainers');
+  // An approval with a message is still an approval.
+  assert.equal(check({ pr: pr(), reviews: [review('maint', 'APPROVED', { body: 'Thanks!' })] }).code, 'approved');
+});
+
+test('known bot names match whole, so people with similar names are not bots', () => {
+  assert.equal(isBot(user('stalewater')), false);
+  assert.equal(isBot(user('welcomer')), false);
+  assert.equal(isBot(user('codecov-commenter')), true);
+  assert.equal(isBot(user('stale')), true);
+});

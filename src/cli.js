@@ -32,6 +32,7 @@ all of them. With GITHUB_TOKEN set, you can leave out the username.`;
 // Each open pull request needs about 6 requests. Without a token GitHub
 // allows 60 an hour, so only the most recently updated ones are checked.
 export const DETAIL_LIMIT_WITHOUT_TOKEN = 8;
+const RECENT_MERGED = 5;
 
 export function parseArgs(argv) {
   const options = { json: false, help: false, version: false };
@@ -158,7 +159,9 @@ export async function run(
     }
   }
   const since = options.since;
-  if (since !== undefined && !(/^\d{4}-\d{2}-\d{2}$/.test(since) && !Number.isNaN(Date.parse(since)))) {
+  // Date.parse accepts 2026-02-31 (as 3 March), so check the date reads back the same.
+  const realDate = (text) => !Number.isNaN(Date.parse(text)) && new Date(text).toISOString().slice(0, 10) === text;
+  if (since !== undefined && !(/^\d{4}-\d{2}-\d{2}$/.test(since) && realDate(since))) {
     stderr.write('--since needs a date like 2026-01-31\n');
     return 1;
   }
@@ -190,7 +193,9 @@ export async function run(
 
     const base = `author:${login} type:pr -user:${login}`;
     const [mergedSearch, openSearch, closedSearch] = await Promise.all([
-      client.search(`${base} is:merged${since ? ` merged:>=${since}` : ''}`, { perPage: 5 }),
+      // Search cannot sort by merge date, so take the 30 most recently updated
+      // and sort those: a PR merged lately was also updated lately.
+      client.search(`${base} is:merged${since ? ` merged:>=${since}` : ''}`, { perPage: 30 }),
       client.search(`${base} is:open`, { perPage: 100 }),
       client.search(`${base} is:closed is:unmerged${since ? ` closed:>=${since}` : ''}`, { perPage: 1 }),
     ]);
@@ -216,14 +221,17 @@ export async function run(
         count: mergedSearch.total,
         goal: goal ?? null,
         since: since ?? null,
-        recent: mergedSearch.items.map((item) => {
-          const mergedAt = item.pull_request?.merged_at ?? item.closed_at;
-          return {
-            ...strip(toEntry(item)),
-            mergedAt,
-            mergedDaysAgo: mergedAt ? Math.max(0, Math.floor((now - Date.parse(mergedAt)) / 86400000)) : null,
-          };
-        }),
+        recent: mergedSearch.items
+          .map((item) => {
+            const mergedAt = item.pull_request?.merged_at ?? item.closed_at;
+            return {
+              ...strip(toEntry(item)),
+              mergedAt,
+              mergedDaysAgo: mergedAt ? Math.max(0, Math.floor((now - Date.parse(mergedAt)) / 86400000)) : null,
+            };
+          })
+          .sort((a, b) => (Date.parse(b.mergedAt) || 0) - (Date.parse(a.mergedAt) || 0))
+          .slice(0, RECENT_MERGED),
       },
       open: {
         count: openSearch.total,

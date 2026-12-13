@@ -127,3 +127,41 @@ test('clear errors for a bad goal, a bad date and an unknown user', async () => 
   assert.equal(await run(['ghost-user'], { stdout: out.stream, stderr: out.stream, env: {}, fetchImpl }), 1);
   assert.match(out.read(), /--goal needs a whole number[\s\S]*--since needs a date[\s\S]*GitHub user "ghost-user" not found/);
 });
+
+test('--since rejects dates that do not exist', async () => {
+  const out = capture();
+  const { fetchImpl } = fakeGitHub({});
+  assert.equal(await run(['octo', '--since', '2026-02-31'], { stdout: out.stream, stderr: out.stream, env: {}, fetchImpl }), 1);
+  assert.match(out.read(), /--since needs a date/);
+});
+
+test('recently merged is ordered by merge date, not by last activity', async () => {
+  const out = capture();
+  const routes = routesFor();
+  routes[searchUrl(`${base} is:merged`)] = {
+    total_count: 2,
+    items: [
+      { ...openItem(1, 'acme/old'), pull_request: { merged_at: '2026-06-01T12:00:00Z' } },
+      { ...openItem(2, 'acme/new'), pull_request: { merged_at: '2026-12-06T12:00:00Z' } },
+    ],
+  };
+  const { fetchImpl } = fakeGitHub(routes);
+  await run(['octo', '--json'], { stdout: out.stream, stderr: out.stream, env: {}, fetchImpl, now: NOW });
+  assert.deepEqual(JSON.parse(out.read()).merged.recent.map((pr) => pr.number), [2, 1]);
+});
+
+test('a pull request GitHub refuses to show does not stop the report', async () => {
+  const out = capture();
+  const { fetchImpl: ok } = fakeGitHub(routesFor());
+  const fetchImpl = async (url) => (url === `${API}/repos/acme/lib/pulls/101` ? { ok: false, status: 451, json: async () => ({}) } : ok(url));
+  const code = await run(['octo'], { stdout: out.stream, stderr: out.stream, env: {}, fetchImpl, now: NOW });
+  assert.equal(code, 0);
+  assert.match(out.read(), /acme\/lib #101 {2}Fix bug 101\n {6}Could not read this pull request\./);
+});
+
+test('an expired token gets a clear message', async () => {
+  const out = capture();
+  const fetchImpl = async () => ({ ok: false, status: 401, json: async () => ({}) });
+  assert.equal(await run(['octo'], { stdout: out.stream, stderr: out.stream, env: { GITHUB_TOKEN: 'old' }, fetchImpl }), 1);
+  assert.match(out.read(), /did not accept your GITHUB_TOKEN/);
+});
