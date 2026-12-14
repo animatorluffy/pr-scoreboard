@@ -1,8 +1,12 @@
 # pr-scoreboard
 
+[![npm version](https://img.shields.io/npm/v/pr-scoreboard)](https://www.npmjs.com/package/pr-scoreboard) [![Tests](https://github.com/animatorluffy/pr-scoreboard/actions/workflows/test.yml/badge.svg)](https://github.com/animatorluffy/pr-scoreboard/actions/workflows/test.yml) [![License: MIT](https://img.shields.io/npm/l/pr-scoreboard)](LICENSE)
+
 See all your pull requests to other people's GitHub projects in one place, and what each one is waiting on.
 
 When you contribute to open source, your pull requests (PRs: changes you send to other people's projects) end up spread across many projects. It is easy to miss a reply from a maintainer (one of the people who run a project), a bot asking you to sign something, or a test that failed. `pr-scoreboard` checks all of them and tells you which ones need **you**.
+
+> Looking for your next pull request? [can-i-contribute](https://www.npmjs.com/package/can-i-contribute), by the same author, checks whether a project takes outside pull requests and AI help, and finds issues nobody is working on yet.
 
 ## What it shows
 
