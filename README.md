@@ -87,7 +87,7 @@ Each open pull request gets **one** main answer: the first one in these lists th
 | **Fix the merge conflicts** | Someone changed the same lines as you since you started, so GitHub cannot combine the two. Update your branch from the project's latest code and fix the conflicting lines. For simple cases, GitHub shows a **Resolve conflicts** button on the pull request page. |
 | **Fix the failing checks** | Checks are the automatic tests GitHub runs on your pull request. Open the pull request, see which check failed, and fix it. |
 | **@someone asked for changes** | A reviewer asked you to change something. Make the changes, push (upload) them to your branch, and reply to the reviewer. |
-| **@someone commented** | A person (not a bot) wrote the last comment. Reply to them. |
+| **@someone commented** | A person (not a bot) wrote the last comment, or left a review with comments on your code (without asking for changes). Reply to them. |
 | **It is still a draft** | You marked it as a draft (not finished). Click "Ready for review" when it is done. |
 
 **Waiting on maintainers:**
@@ -156,6 +156,8 @@ It follows GitHub's light or dark look by itself. It shows your merged count, th
    ```
 
 From then on, the card updates once a day. The token in the workflow is the one GitHub gives every workflow run; you do not need to create one.
+
+GitHub turns off scheduled workflows in a public repository that has had no activity for 60 days (a day with no change to the card adds no activity). If your card stops updating, open the **Actions** tab: GitHub shows a button there to turn the workflow back on.
 
 ## What counts
 

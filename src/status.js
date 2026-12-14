@@ -6,8 +6,10 @@ const DAY = 24 * 60 * 60 * 1000;
 export const NUDGE_DAYS = 14;
 
 // Some bots (like CLAassistant) are normal GitHub accounts, so names count too.
+// The known names must match whole (or before a "-" or "_"), so a person called
+// "stalewater" or "welcomer" is not taken for a bot.
 const BOT_NAME =
-  /\[bot\]$|(?:^|[-_])bot$|^(?:claassistant|cla-assistant|codecov|netlify|vercel|github-actions|dependabot|renovate|coderabbitai|sonarcloud|changeset-bot|linux-foundation-easycla|easycla|allcontributors|stale|welcome|mergify|socket-security|pkg-pr-new|cloudflare-workers-and-pages)/i;
+  /\[bot\]$|(?:^|[-_])bot$|^(?:claassistant|cla-assistant|codecov|netlify|vercel|github-actions|dependabot|renovate|coderabbitai|sonarcloud|changeset-bot|linux-foundation-easycla|easycla|allcontributors|stale|welcome|mergify|socket-security|pkg-pr-new|cloudflare-workers-and-pages)(?:$|[-_])/i;
 
 export const isBot = (user) => !user || user.type === 'Bot' || BOT_NAME.test(user.login ?? '');
 
@@ -35,8 +37,9 @@ function latestReviewStates(reviews, author) {
 function lastHumanMessage(comments, reviews, author) {
   const messages = [
     ...comments.map((c) => ({ user: c.user, date: c.created_at, url: c.html_url })),
+    // A "Comment" review can hold only line comments, with no text of its own.
     ...reviews
-      .filter((r) => r.body || r.state === 'CHANGES_REQUESTED')
+      .filter((r) => r.body || r.state === 'CHANGES_REQUESTED' || r.state === 'COMMENTED')
       .map((r) => ({ user: r.user, date: r.submitted_at, url: r.html_url, review: r.state })),
   ].filter((m) => m.date && !isBot(m.user));
   messages.sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
@@ -79,7 +82,7 @@ export function waitingOn({ pr, reviews = [], comments = [], statuses = [], chec
     result = you('failing-checks', `Fix the failing checks: ${failedChecks.slice(0, 4).join(', ')}${failedChecks.length > 4 ? ', ...' : ''}.`);
   } else if (changesOnCurrentCode.length) {
     result = you('changes-requested', `${names(changesOnCurrentCode)} asked for changes. Make them, push, and reply.`);
-  } else if (lastMessage && !lastMessage.byAuthor && !lastMessage.review) {
+  } else if (lastMessage && !lastMessage.byAuthor && (!lastMessage.review || lastMessage.review === 'COMMENTED')) {
     result = you('reply', `@${lastMessage.login} commented ${ago(daysSince(lastMessage.date, now))}. Reply to them.`);
   } else if (pr.draft) {
     result = you('draft', 'It is still a draft. Mark it "Ready for review" when it is done.');

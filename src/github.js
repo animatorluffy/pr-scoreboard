@@ -11,6 +11,9 @@ export function createClient({ token, fetchImpl = globalThis.fetch } = {}) {
   async function request(path) {
     const res = await fetchImpl(`${API}${path}`, { headers });
     if (res.ok) return { ok: true, body: await res.json() };
+    if (res.status === 401 && token) {
+      throw new GitHubError('GitHub did not accept your GITHUB_TOKEN (it may have expired). Make a new one, or unset GITHUB_TOKEN to run without it.');
+    }
     const rateLimited = res.status === 429 || (res.status === 403 && headerOf(res, 'x-ratelimit-remaining') === '0');
     if (rateLimited) {
       throw new GitHubError(
@@ -58,7 +61,9 @@ export function createClient({ token, fetchImpl = globalThis.fetch } = {}) {
 
   async function getPullRequestDetails(owner, repo, number) {
     const base = `/repos/${owner}/${repo}`;
-    const pr = await api(`${base}/pulls/${number}`);
+    // A pull request GitHub will not show (repository removed or blocked)
+    // becomes "Could not read" instead of stopping the whole report.
+    const pr = await optional(`${base}/pulls/${number}`, null);
     if (!pr) return null;
     const sha = pr.head?.sha;
     const lastCommentsPage = Math.max(1, Math.ceil((pr.comments ?? 0) / 100));
