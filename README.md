@@ -6,6 +6,8 @@ See all your pull requests to other people's GitHub projects in one place, and w
 
 When you contribute to open source, your pull requests (PRs: changes you send to other people's projects) end up spread across many projects. It is easy to miss a reply from a maintainer (one of the people who run a project), a bot asking you to sign something, or a test that failed. `pr-scoreboard` checks all of them and tells you which ones need **you**.
 
+![pr-scoreboard showing 2 of 100 pull requests merged, one waiting on you and three waiting on maintainers](https://raw.githubusercontent.com/animatorluffy/pr-scoreboard/main/docs/screenshot.png)
+
 > Looking for your next pull request? [can-i-contribute](https://www.npmjs.com/package/can-i-contribute), by the same author, checks whether a project takes outside pull requests and AI help, and finds issues nobody is working on yet.
 
 ## What it shows
