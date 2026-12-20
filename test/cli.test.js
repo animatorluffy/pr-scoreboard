@@ -165,3 +165,12 @@ test('an expired token gets a clear message', async () => {
   assert.equal(await run(['octo'], { stdout: out.stream, stderr: out.stream, env: { GITHUB_TOKEN: 'old' }, fetchImpl }), 1);
   assert.match(out.read(), /did not accept your GITHUB_TOKEN/);
 });
+
+test('no internet connection gets a plain message', async () => {
+  const out = capture();
+  const fetchImpl = async () => {
+    throw new TypeError('fetch failed');
+  };
+  assert.equal(await run(['octo'], { stdout: out.stream, stderr: out.stream, env: {}, fetchImpl }), 1);
+  assert.match(out.read(), /Could not reach GitHub/);
+});
