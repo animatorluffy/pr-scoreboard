@@ -30,5 +30,8 @@ export function replaceSection(readme, list) {
   const start = readme.indexOf(START);
   const end = readme.indexOf(END, start + START.length);
   if (start === -1 || end === -1) return null;
-  return `${readme.slice(0, start + START.length)}\n${list}\n${readme.slice(end)}`;
+  // Keep Windows line endings if the README uses them.
+  const eol = readme.includes('\r\n') ? '\r\n' : '\n';
+  const body = list.replace(/\n/g, eol);
+  return `${readme.slice(0, start + START.length)}${eol}${body}${eol}${readme.slice(end)}`;
 }

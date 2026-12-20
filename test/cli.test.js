@@ -270,3 +270,9 @@ test('--setup-card writes the workflow with your options, once, inside a reposit
   assert.equal(await run(['--setup-card'], { stdout: out.stream, stderr: out.stream, env: {}, cwd: repo, fetchImpl }), 1);
   assert.match(out.read(), /already exists/);
 });
+
+test('the README list keeps Windows line endings', async () => {
+  const { replaceSection } = await import('../src/readme.js');
+  const out = replaceSection('a\r\n<!-- pr-scoreboard:start -->\r\n<!-- pr-scoreboard:end -->\r\n', 'one\ntwo');
+  assert.equal(out, 'a\r\n<!-- pr-scoreboard:start -->\r\none\r\ntwo\r\n<!-- pr-scoreboard:end -->\r\n');
+});

@@ -32,8 +32,8 @@ Options:
   --setup-card           add a workflow to this repository that updates the card
                          (and the --readme list) every day
   --json                 print the result as JSON
-  -h, --help         show this help
-  -v, --version      show the version
+  -h, --help             show this help
+  -v, --version          show the version
 
 Without a token, GitHub allows 60 requests an hour, so only your 8 most
 recently updated open pull requests are checked. Set GITHUB_TOKEN to check
@@ -295,6 +295,11 @@ export async function run(
     };
 
     if (countsOnly) {
+      if (options.card) {
+        writeFileSync(resolve(cwd, options.card), renderCard(result), 'utf8');
+        const goalText = goal ? ` of ${goal}` : '';
+        stdout.write(`Saved ${options.card}: ${result.merged.count}${goalText} merged, ${result.open.count} open.\n`);
+      }
       if (options.readme) {
         const path = resolve(cwd, options.readme);
         if (!existsSync(path)) {
@@ -309,11 +314,6 @@ export async function run(
         }
         if (after !== before) writeFileSync(path, after, 'utf8');
         stdout.write(`${after === before ? 'No change to' : 'Updated'} ${options.readme}: ${result.merged.count} merged.\n`);
-      }
-      if (options.card) {
-        writeFileSync(resolve(cwd, options.card), renderCard(result), 'utf8');
-        const goalText = goal ? ` of ${goal}` : '';
-        stdout.write(`Saved ${options.card}: ${result.merged.count}${goalText} merged, ${result.open.count} open.\n`);
       }
       return 0;
     }
