@@ -18,6 +18,8 @@ const FAILED_CHECK = new Set(['failure', 'timed_out', 'startup_failure']);
 // A CLA app marks its check "action required" until you sign.
 const CLA_NOT_DONE = new Set(['failure', 'timed_out', 'action_required']);
 const FAILED_STATUS = new Set(['failure', 'error']);
+// Labels that stale bots add before they close a pull request.
+const STALE_LABEL = /(?:^|[^a-z])(?:stale|inactive|no[- ]?activity)(?:[^a-z]|$)/i;
 
 const daysSince = (date, now) => (date ? Math.max(0, Math.floor((now - Date.parse(date)) / DAY)) : null);
 const unique = (list) => [...new Set(list)];
@@ -84,8 +86,12 @@ export function waitingOn({ pr, reviews = [], comments = [], statuses = [], chec
     result = you('changes-requested', `${names(changesOnCurrentCode)} asked for changes. Make them, push, and reply.`);
   } else if (lastMessage && !lastMessage.byAuthor && (!lastMessage.review || lastMessage.review === 'COMMENTED')) {
     result = you('reply', `@${lastMessage.login} commented ${ago(daysSince(lastMessage.date, now))}. Reply to them.`);
+  } else if (pr.mergeable_state === 'behind') {
+    result = you('behind', 'Update your branch: the project only merges branches that include its latest changes. Click "Update branch" on the pull request page.');
   } else if (pr.draft) {
     result = you('draft', 'It is still a draft. Mark it "Ready for review" when it is done.');
+  } else if (approvals.length && !changesRequested.length && pr.mergeable_state === 'blocked') {
+    result = them('approved-blocked', `Approved by ${names(approvals)}, but the project's rules still block merging (often it needs another approval).`);
   } else if (approvals.length && !changesRequested.length) {
     result = them('approved', `Approved by ${names(approvals)}. Waiting for someone to merge it.`);
   } else if (changesRequested.length) {
@@ -98,6 +104,11 @@ export function waitingOn({ pr, reviews = [], comments = [], statuses = [], chec
     notes.push('Tests have not run yet: a maintainer has to approve running them first (normal for first-time contributors).');
   } else if (runningChecks) {
     notes.push('Checks are still running.');
+  }
+
+  const staleLabel = (pr.labels ?? []).map((label) => label?.name ?? '').find((name) => STALE_LABEL.test(name));
+  if (staleLabel) {
+    notes.push(`It has the "${staleLabel}" label, so a bot may close it soon. Leave a short comment if you still want it merged.`);
   }
 
   const idleDays = daysSince(pr.updated_at, now);
@@ -115,3 +126,24 @@ export function waitingOn({ pr, reviews = [], comments = [], statuses = [], chec
 }
 
 export const ago = (days) => (days === 0 ? 'today' : days === 1 ? '1 day ago' : `${days} days ago`);
+
+// What to do first, when several pull requests wait on you.
+const URGENCY = ['cla', 'conflicts', 'failing-checks', 'changes-requested', 'reply', 'behind', 'draft'];
+
+// The single most useful next step: the most urgent pull request that waits
+// on you, or else one that has waited long enough for a polite nudge.
+export function pickNext(checked) {
+  const rank = (pr) => (URGENCY.includes(pr.code) ? URGENCY.indexOf(pr.code) : URGENCY.length);
+  const mine = checked.filter((pr) => pr.turn === 'you');
+  if (mine.length) {
+    const pr = [...mine].sort((a, b) => rank(a) - rank(b))[0];
+    return { repo: pr.repo, number: pr.number, url: pr.url, text: pr.text };
+  }
+  const quiet = checked
+    .filter((pr) => pr.turn === 'maintainers' && pr.idleDays >= NUDGE_DAYS)
+    .sort((a, b) => b.idleDays - a.idleDays)[0];
+  if (quiet) {
+    return { repo: quiet.repo, number: quiet.number, url: quiet.url, text: `Quiet for ${quiet.idleDays} days. A short, polite comment asking if you can help get it reviewed is OK.` };
+  }
+  return null;
+}

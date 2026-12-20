@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isBot, waitingOn } from '../src/status.js';
+import { isBot, pickNext, waitingOn } from '../src/status.js';
 
 const NOW = Date.parse('2026-12-07T12:00:00Z');
 const user = (login, type = 'User') => ({ login, type });
@@ -138,4 +138,34 @@ test('known bot names match whole, so people with similar names are not bots', (
   assert.equal(isBot(user('welcomer')), false);
   assert.equal(isBot(user('codecov-commenter')), true);
   assert.equal(isBot(user('stale')), true);
+});
+
+test('a branch that is behind is your turn; approved but blocked still waits on maintainers', () => {
+  const behind = check({ pr: pr({ mergeable_state: 'behind' }) });
+  assert.equal(behind.turn, 'you');
+  assert.equal(behind.code, 'behind');
+  assert.match(behind.text, /Update branch/);
+
+  const blocked = check({ pr: pr({ mergeable_state: 'blocked' }), reviews: [review('maint', 'APPROVED')] });
+  assert.equal(blocked.turn, 'maintainers');
+  assert.equal(blocked.code, 'approved-blocked');
+  assert.match(blocked.text, /Approved by @maint, but the project's rules still block merging/);
+});
+
+test('a stale label gets a warning note; similar words do not', () => {
+  const stale = check({ pr: pr({ labels: [{ name: 'bug' }, { name: 'Stale' }] }) });
+  assert.ok(stale.notes.some((note) => /"Stale" label, so a bot may close it soon/.test(note)));
+  const lifecycle = check({ pr: pr({ labels: [{ name: 'lifecycle/stale' }] }) });
+  assert.ok(lifecycle.notes.some((note) => /lifecycle\/stale/.test(note)));
+  const other = check({ pr: pr({ labels: [{ name: 'stalemate-fix' }] }) });
+  assert.ok(!other.notes.some((note) => /label/.test(note)));
+});
+
+test('pickNext chooses the most urgent your-turn pull request, else the quietest one to nudge', () => {
+  const entry = (number, extra) => ({ repo: 'a/b', number, url: `u${number}`, text: `t${number}`, ...extra });
+  assert.equal(pickNext([entry(1, { turn: 'you', code: 'draft' }), entry(2, { turn: 'you', code: 'cla' })]).number, 2);
+  const quiet = pickNext([entry(3, { turn: 'maintainers', idleDays: 20 }), entry(4, { turn: 'maintainers', idleDays: 30 }), entry(5, { turn: 'maintainers', idleDays: 2 })]);
+  assert.equal(quiet.number, 4);
+  assert.match(quiet.text, /Quiet for 30 days/);
+  assert.equal(pickNext([entry(6, { turn: 'maintainers', idleDays: 2 })]), null);
 });
