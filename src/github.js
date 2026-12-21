@@ -9,7 +9,13 @@ export function createClient({ token, fetchImpl = globalThis.fetch } = {}) {
   if (token) headers.Authorization = `Bearer ${token}`;
 
   async function request(path) {
-    const res = await fetchImpl(`${API}${path}`, { headers });
+    let res;
+    try {
+      res = await fetchImpl(`${API}${path}`, { headers });
+    } catch {
+      // No internet, DNS or proxy trouble: fetch throws a bare "fetch failed".
+      throw new GitHubError('Could not reach GitHub. Check your internet connection and try again.');
+    }
     if (res.ok) return { ok: true, body: await res.json() };
     if (res.status === 401 && token) {
       throw new GitHubError('GitHub did not accept your GITHUB_TOKEN (it may have expired). Make a new one, or unset GITHUB_TOKEN to run without it.');
@@ -51,6 +57,10 @@ export function createClient({ token, fetchImpl = globalThis.fetch } = {}) {
   async function getUser(login) {
     const user = await api(`/users/${encodeURIComponent(login)}`);
     if (!user) throw new GitHubError(`GitHub user "${login}" not found.`);
+    // Organizations can't open pull requests, so their scoreboard is always empty.
+    if (user.type === 'Organization') {
+      throw new GitHubError(`"${user.login}" is an organization. Give the username of a person: pull requests are opened by people.`);
+    }
     return user.login;
   }
 
