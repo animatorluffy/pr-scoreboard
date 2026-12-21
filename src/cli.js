@@ -82,7 +82,8 @@ export function parseArgs(argv) {
 
 export function normalizeUser(input) {
   const text = String(input ?? '').trim();
-  const fromUrl = text.match(/^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w-]+)\/?$/i);
+  // A profile link, also with ?tab=repositories or #top after it.
+  const fromUrl = text.match(/^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w-]+)\/?(?:[?#].*)?$/i);
   const login = fromUrl ? fromUrl[1] : text.replace(/^@/, '');
   return /^[a-z\d](?:[a-z\d-]{0,38})$/i.test(login) ? login : null;
 }
@@ -210,6 +211,10 @@ export async function run(
     stderr.write('--since needs a date like 2026-01-31\n');
     return 1;
   }
+  if (since !== undefined && Date.parse(since) > now) {
+    stderr.write(`--since ${since} is in the future, so nothing would count. Give a date in the past.\n`);
+    return 1;
+  }
 
   if (options.card !== undefined && !/\.svg$/i.test(options.card)) {
     stderr.write('--card needs a file name ending in .svg, for example --card scoreboard.svg\n');
@@ -227,6 +232,12 @@ export async function run(
   }
   if (options.readme !== undefined && !options.readme) {
     stderr.write('--readme needs a file name, for example --readme README.md\n');
+    return 1;
+  }
+  // Checked before anything is fetched, and before a card is written.
+  const readmePath = options.readme === undefined ? null : resolve(cwd, options.readme);
+  if (readmePath && !options.setupCard && (!existsSync(readmePath) || !statSync(readmePath).isFile())) {
+    stderr.write(`${options.readme} not found (give the README file, for example --readme README.md).\n`);
     return 1;
   }
 
@@ -322,20 +333,18 @@ export async function run(
     };
 
     if (countsOnly) {
+      // With --json, stdout holds only the JSON, so the notes go to stderr.
+      const note = options.json ? stderr : stdout;
       if (options.card) {
         const cardPath = resolve(cwd, options.card);
         // A card in a folder that does not exist yet, like images/card.svg.
         mkdirSync(dirname(cardPath), { recursive: true });
         writeFileSync(cardPath, renderCard(result), 'utf8');
         const goalText = goal ? ` of ${goal}` : '';
-        stdout.write(`Saved ${options.card}: ${result.merged.count}${goalText} merged, ${result.open.count} open.\n`);
+        note.write(`Saved ${options.card}: ${result.merged.count}${goalText} merged, ${result.open.count} open.\n`);
       }
       if (options.readme) {
-        const path = resolve(cwd, options.readme);
-        if (!existsSync(path) || !statSync(path).isFile()) {
-          stderr.write(`${options.readme} not found (give the README file, for example --readme README.md).\n`);
-          return 1;
-        }
+        const path = readmePath;
         const before = readFileSync(path, 'utf8');
         const after = replaceSection(before, renderList(result, mergedSorted.slice(0, README_MERGED)));
         if (after === null) {
@@ -343,8 +352,9 @@ export async function run(
           return 1;
         }
         if (after !== before) writeFileSync(path, after, 'utf8');
-        stdout.write(`${after === before ? 'No change to' : 'Updated'} ${options.readme}: ${result.merged.count} merged.\n`);
+        note.write(`${after === before ? 'No change to' : 'Updated'} ${options.readme}: ${result.merged.count} merged.\n`);
       }
+      if (options.json) stdout.write(`${JSON.stringify(result, null, 2)}\n`);
       return 0;
     }
     if (options.json) stdout.write(`${JSON.stringify(result, null, 2)}\n`);
@@ -393,7 +403,8 @@ function setupCard({ options, user, goal, since, excludeOwners, cwd, stdout, std
     `   After a minute, ${card} appears in the repository. From then on it updates every day.`,
     '3. Add this line to README.md where the card should go:',
     '',
-    `   [![My open-source pull requests](${card})](https://www.npmjs.com/package/pr-scoreboard)`,
+    // A space ends a Markdown link, so "my card.svg" is written my%20card.svg (and "#" as %23).
+    `   [![My open-source pull requests](${encodeURI(card).replace(/#/g, '%23')})](https://www.npmjs.com/package/pr-scoreboard)`,
   ];
   if (options.readme) {
     lines.push('', `   And these two lines in ${options.readme} where the list of merged pull requests should go:`, '', `   ${START}`, `   ${END}`);

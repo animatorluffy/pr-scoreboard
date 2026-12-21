@@ -57,6 +57,10 @@ export function createClient({ token, fetchImpl = globalThis.fetch } = {}) {
   async function getUser(login) {
     const user = await api(`/users/${encodeURIComponent(login)}`);
     if (!user) throw new GitHubError(`GitHub user "${login}" not found.`);
+    // Organizations can't open pull requests, so their scoreboard is always empty.
+    if (user.type === 'Organization') {
+      throw new GitHubError(`"${user.login}" is an organization. Give the username of a person: pull requests are opened by people.`);
+    }
     return user.login;
   }
 

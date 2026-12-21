@@ -316,6 +316,7 @@ test('--setup-card quotes file names with spaces and uses a username you give', 
   const yaml = readFileSync(join(repo, '.github/workflows/pr-scoreboard.yml'), 'utf8');
   assert.match(yaml, /run: \|\n\s+npx -y pr-scoreboard@latest some-one --card 'my card\.svg' --readme 'README #1\.md'\n/);
   assert.match(yaml, /git add 'my card\.svg' 'README #1\.md'/);
+  assert.match(out.read(), /\(my%20card\.svg\)\]/);
 });
 
 test('the card title fits a long username', async () => {
@@ -324,4 +325,36 @@ test('the card title fits a long username', async () => {
   const title = renderCard(result).match(/class="title">([^<]*)</)[1];
   assert.ok(title.length <= 50, title);
   assert.equal(renderCard({ ...result, user: 'octo' }).match(/class="title">([^<]*)</)[1], '@octo · open-source pull requests');
+});
+
+test('a profile link with ?tab= works, an organization is refused, and a future --since is refused', async () => {
+  const { normalizeUser } = await import('../src/cli.js');
+  assert.equal(normalizeUser('https://github.com/octo?tab=repositories'), 'octo');
+  assert.equal(normalizeUser('github.com/octo#top'), 'octo');
+  const routes = routesFor();
+  routes[`${API}/users/acme`] = { login: 'acme', type: 'Organization' };
+  const { fetchImpl, calls } = fakeGitHub(routes);
+  const out = capture();
+  assert.equal(await run(['acme'], { stdout: out.stream, stderr: out.stream, env: {}, fetchImpl, now: NOW }), 1);
+  assert.match(out.read(), /"acme" is an organization/);
+  assert.ok(!calls.some((url) => url.includes('/search/')), 'no searches for an organization');
+  const later = capture();
+  assert.equal(await run(['octo', '--since', '2099-01-01'], { stdout: later.stream, stderr: later.stream, env: {}, fetchImpl, now: NOW }), 1);
+  assert.match(later.read(), /in the future/);
+});
+
+test('--json with --card prints only JSON on stdout, and a missing README is caught before any request', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'json-'));
+  const { fetchImpl, calls } = fakeGitHub(routesFor());
+  const out = capture();
+  const err = capture();
+  assert.equal(await run(['octo', '--card', 'c.svg', '--json'], { stdout: out.stream, stderr: err.stream, env: {}, fetchImpl, now: NOW, cwd: dir }), 0);
+  assert.equal(JSON.parse(out.read()).merged.count, 3);
+  assert.match(err.read(), /Saved c\.svg/);
+  const before = calls.length;
+  const miss = capture();
+  assert.equal(await run(['octo', '--card', 'd.svg', '--readme', 'NOPE.md'], { stdout: miss.stream, stderr: miss.stream, env: {}, fetchImpl, now: NOW, cwd: dir }), 1);
+  assert.match(miss.read(), /NOPE\.md not found/);
+  assert.equal(calls.length, before, 'nothing fetched');
+  assert.ok(!existsSync(join(dir, 'd.svg')), 'no card written');
 });
