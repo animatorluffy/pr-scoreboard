@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { DETAIL_LIMIT_WITHOUT_TOKEN, normalizeUser, parseArgs, run } from '../src/cli.js';
 
@@ -10,10 +13,16 @@ test('parseArgs reads the username and flags', () => {
     json: true,
     help: false,
     version: false,
+    setupCard: false,
+    excludeOwners: [],
     goal: '100',
     since: '2026-01-01',
     user: 'octo',
   });
+  const more = parseArgs(['octo', '--exclude-owner', 'work,corp', '--exclude-owner=lab', '--readme', 'README.md', '--setup-card']);
+  assert.deepEqual(more.excludeOwners, ['work', 'corp', 'lab']);
+  assert.equal(more.readme, 'README.md');
+  assert.equal(more.setupCard, true);
 });
 
 test('normalizeUser accepts a name, @name or a profile link', () => {
@@ -164,4 +173,106 @@ test('an expired token gets a clear message', async () => {
   const fetchImpl = async () => ({ ok: false, status: 401, json: async () => ({}) });
   assert.equal(await run(['octo'], { stdout: out.stream, stderr: out.stream, env: { GITHUB_TOKEN: 'old' }, fetchImpl }), 1);
   assert.match(out.read(), /did not accept your GITHUB_TOKEN/);
+});
+
+test('no internet connection gets a plain message', async () => {
+  const out = capture();
+  const fetchImpl = async () => {
+    throw new TypeError('fetch failed');
+  };
+  assert.equal(await run(['octo'], { stdout: out.stream, stderr: out.stream, env: {}, fetchImpl }), 1);
+  assert.match(out.read(), /Could not reach GitHub/);
+});
+
+test('"Do this next" names the most urgent pull request that waits on you', async () => {
+  const out = capture();
+  const routes = routesFor({ openCount: 3 });
+  // #101 has a reply waiting; #100 has merge conflicts, which come first.
+  routes[`${API}/repos/acme/lib/pulls/101`] = pull({ comments: 1 });
+  routes[`${API}/repos/acme/lib/issues/101/comments*`] = [{ user: { login: 'maint', type: 'User' }, created_at: '2026-12-06T00:00:00Z' }];
+  const { fetchImpl } = fakeGitHub(routes);
+  await run(['octo'], { stdout: out.stream, stderr: out.stream, env: {}, fetchImpl, now: NOW });
+  assert.match(out.read(), /Do this next: acme\/app #100\n {2}Fix the merge conflicts/);
+});
+
+test('three or more open pull requests in one project get a PR limit note', async () => {
+  const out = capture();
+  const routes = routesFor({ openCount: 4 });
+  const { fetchImpl } = fakeGitHub(routes);
+  await run(['octo', '--json'], { stdout: out.stream, stderr: out.stream, env: {}, fetchImpl, now: NOW });
+  const result = JSON.parse(out.read());
+  const lib = [...result.open.yourTurn, ...result.open.waiting].filter((pr) => pr.repo === 'acme/lib');
+  assert.equal(lib.length, 3);
+  assert.ok(lib.every((pr) => pr.notes.some((note) => /3 open pull requests in this project/.test(note))));
+  const app = result.open.yourTurn.find((pr) => pr.repo === 'acme/app');
+  assert.ok(!app.notes.some((note) => /open pull requests in this project/.test(note)));
+});
+
+test('--exclude-owner leaves those projects out of every search', async () => {
+  const { fetchImpl, calls } = fakeGitHub({});
+  const out = capture();
+  await run(['octo', '--exclude-owner', 'work,corp'], { stdout: out.stream, stderr: out.stream, env: {}, fetchImpl, now: NOW });
+  const searches = calls.filter((url) => url.includes('/search/issues'));
+  assert.equal(searches.length, 0); // unknown user: stops before searching
+  const routes = routesFor();
+  const ok = fakeGitHub(
+    Object.fromEntries(Object.entries(routes).map(([url, body]) => [url.replace(encodeURIComponent(base), encodeURIComponent(`${base} -user:work -user:corp`)), body])),
+  );
+  const code = await run(['octo', '--exclude-owner', 'work,corp'], { stdout: out.stream, stderr: out.stream, env: {}, fetchImpl: ok.fetchImpl, now: NOW });
+  assert.equal(code, 0);
+  assert.equal(ok.calls.filter((url) => url.includes(encodeURIComponent('-user:work -user:corp'))).length, 3);
+  assert.equal(await run(['octo', '--exclude-owner', 'not a name'], { stdout: out.stream, stderr: out.stream, env: {}, fetchImpl }), 1);
+  assert.match(out.read(), /--exclude-owner needs a GitHub user or organization name/);
+});
+
+test('--readme writes the merged list between the markers and skips the checks', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'readme-'));
+  writeFileSync(join(dir, 'README.md'), '# Hi\n\n<!-- pr-scoreboard:start -->\nold\n<!-- pr-scoreboard:end -->\n\nBye\n');
+  const out = capture();
+  const { fetchImpl, calls } = fakeGitHub(routesFor());
+  const code = await run(['octo', '--goal', '100', '--readme', 'README.md'], { stdout: out.stream, stderr: out.stream, env: {}, fetchImpl, now: NOW, cwd: dir });
+  assert.equal(code, 0);
+  const text = readFileSync(join(dir, 'README.md'), 'utf8');
+  assert.match(text, /^# Hi\n\n<!-- pr-scoreboard:start -->\n\*\*3 merged pull requests\*\* to other people's open-source projects \(goal: 100\)/);
+  assert.match(text, /- \[acme\/app \\#7\]\(https:\/\/github\.com\/acme\/app\/pull\/7\): Fix bug 7 \(2026-12-04\)/);
+  assert.match(text, /<!-- pr-scoreboard:end -->\n\nBye\n$/);
+  assert.doesNotMatch(text, /old/);
+  assert.ok(!calls.some((url) => /\/pulls\/\d+$/.test(url)));
+  assert.match(out.read(), /Updated README\.md: 3 merged\./);
+
+  writeFileSync(join(dir, 'NOMARK.md'), '# Hi\n');
+  assert.equal(await run(['octo', '--readme', 'NOMARK.md'], { stdout: out.stream, stderr: out.stream, env: {}, fetchImpl, now: NOW, cwd: dir }), 1);
+  assert.match(out.read(), /has no place for the list yet/);
+  assert.equal(readFileSync(join(dir, 'NOMARK.md'), 'utf8'), '# Hi\n');
+});
+
+test('--setup-card writes the workflow with your options, once, inside a repository', async () => {
+  const out = capture();
+  const outside = mkdtempSync(join(tmpdir(), 'setup-'));
+  assert.equal(await run(['--setup-card'], { stdout: out.stream, stderr: out.stream, env: {}, cwd: outside }), 1);
+  assert.match(out.read(), /inside your profile repository/);
+
+  const repo = mkdtempSync(join(tmpdir(), 'setup-'));
+  mkdirSync(join(repo, '.git'));
+  const fetchImpl = async () => {
+    throw new Error('setup needs no network');
+  };
+  const args = ['--setup-card', '--goal', '100', '--since', '2026-01-01', '--readme', 'README.md'];
+  assert.equal(await run(args, { stdout: out.stream, stderr: out.stream, env: {}, cwd: repo, fetchImpl }), 0);
+  const file = join(repo, '.github/workflows/pr-scoreboard.yml');
+  assert.ok(existsSync(file));
+  const yaml = readFileSync(file, 'utf8');
+  assert.match(yaml, /npx -y pr-scoreboard@latest \$\{\{ github\.repository_owner \}\} --goal 100 --since 2026-01-01 --card pr-scoreboard\.svg --readme README\.md/);
+  assert.match(yaml, /GITHUB_TOKEN: \$\{\{ secrets\.GITHUB_TOKEN \}\}/);
+  assert.match(yaml, /git add pr-scoreboard\.svg README\.md/);
+  assert.match(out.read(), /Run workflow[\s\S]*\[!\[My open-source pull requests\]\(pr-scoreboard\.svg\)\][\s\S]*<!-- pr-scoreboard:start -->/);
+
+  assert.equal(await run(['--setup-card'], { stdout: out.stream, stderr: out.stream, env: {}, cwd: repo, fetchImpl }), 1);
+  assert.match(out.read(), /already exists/);
+});
+
+test('the README list keeps Windows line endings', async () => {
+  const { replaceSection } = await import('../src/readme.js');
+  const out = replaceSection('a\r\n<!-- pr-scoreboard:start -->\r\n<!-- pr-scoreboard:end -->\r\n', 'one\ntwo');
+  assert.equal(out, 'a\r\n<!-- pr-scoreboard:start -->\r\none\r\ntwo\r\n<!-- pr-scoreboard:end -->\r\n');
 });
