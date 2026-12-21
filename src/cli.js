@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { renderCard } from './card.js';
 import { createClient, GitHubError, repoFromApiUrl } from './github.js';
@@ -48,28 +48,35 @@ const README_MERGED = 10;
 export const MANY_OPEN_IN_ONE_PROJECT = 3;
 const DEFAULT_CARD = 'pr-scoreboard.svg';
 
+// Options that take a value, and the key each one sets.
+const VALUE_OPTIONS = { '--goal': 'goal', '--card': 'card', '--readme': 'readme', '--since': 'since', '--exclude-owner': 'excludeOwners' };
+
 export function parseArgs(argv) {
   const options = { json: false, help: false, version: false, setupCard: false, excludeOwners: [] };
   const rest = [];
+  const set = (key, value) => {
+    if (key === 'excludeOwners') options.excludeOwners.push(...String(value).split(','));
+    else options[key] = value;
+  };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
+    const eq = arg.indexOf('=');
+    const name = arg.startsWith('--') && eq > 0 ? arg.slice(0, eq) : arg;
     if (arg === '--json') options.json = true;
     else if (arg === '-h' || arg === '--help') options.help = true;
     else if (arg === '-v' || arg === '--version') options.version = true;
-    else if (arg === '--goal') options.goal = argv[++i];
-    else if (arg.startsWith('--goal=')) options.goal = arg.slice('--goal='.length);
-    else if (arg === '--card') options.card = argv[++i];
-    else if (arg.startsWith('--card=')) options.card = arg.slice('--card='.length);
-    else if (arg === '--readme') options.readme = argv[++i];
-    else if (arg.startsWith('--readme=')) options.readme = arg.slice('--readme='.length);
     else if (arg === '--setup-card') options.setupCard = true;
-    else if (arg === '--exclude-owner') options.excludeOwners.push(...String(argv[++i] ?? '').split(','));
-    else if (arg.startsWith('--exclude-owner=')) options.excludeOwners.push(...arg.slice('--exclude-owner='.length).split(','));
-    else if (arg === '--since') options.since = argv[++i];
-    else if (arg.startsWith('--since=')) options.since = arg.slice('--since='.length);
+    else if (VALUE_OPTIONS[name] && name !== arg) set(VALUE_OPTIONS[name], arg.slice(eq + 1));
+    else if (VALUE_OPTIONS[name]) {
+      // "--card" at the end, or followed by another option, has no value.
+      const value = argv[i + 1];
+      if (value === undefined || value.startsWith('--')) (options.missingValue ??= []).push(arg);
+      else set(VALUE_OPTIONS[name], argv[++i]);
+    } else if (arg.startsWith('-')) (options.unknown ??= []).push(arg);
     else rest.push(arg);
   }
   options.user = rest[0];
+  if (rest.length > 1) options.extra = rest.slice(1);
   return options;
 }
 
@@ -175,6 +182,19 @@ export async function run(
     return 0;
   }
 
+  if (options.unknown) {
+    stderr.write(`Unknown option: ${options.unknown.join(', ')}. Run with --help to see the options.\n`);
+    return 1;
+  }
+  if (options.missingValue) {
+    stderr.write(`${options.missingValue.join(', ')} needs a value, for example --goal 100 or --card scoreboard.svg.\n`);
+    return 1;
+  }
+  if (options.extra) {
+    stderr.write(`Give one GitHub username; not sure what to do with: ${options.extra.join(' ')}\n`);
+    return 1;
+  }
+
   let goal;
   if (options.goal !== undefined) {
     goal = Number(options.goal);
@@ -210,7 +230,14 @@ export async function run(
     return 1;
   }
 
-  if (options.setupCard) return setupCard({ options, goal, since, excludeOwners, cwd, stdout, stderr });
+  if (options.setupCard) {
+    const user = options.user === undefined ? null : normalizeUser(options.user);
+    if (options.user !== undefined && !user) {
+      stderr.write(`"${options.user}" does not look like a GitHub username.\n`);
+      return 1;
+    }
+    return setupCard({ options, user, goal, since, excludeOwners, cwd, stdout, stderr });
+  }
 
   const token = env.GITHUB_TOKEN || env.GH_TOKEN;
   const client = createClient({ token, fetchImpl });
@@ -296,14 +323,17 @@ export async function run(
 
     if (countsOnly) {
       if (options.card) {
-        writeFileSync(resolve(cwd, options.card), renderCard(result), 'utf8');
+        const cardPath = resolve(cwd, options.card);
+        // A card in a folder that does not exist yet, like images/card.svg.
+        mkdirSync(dirname(cardPath), { recursive: true });
+        writeFileSync(cardPath, renderCard(result), 'utf8');
         const goalText = goal ? ` of ${goal}` : '';
         stdout.write(`Saved ${options.card}: ${result.merged.count}${goalText} merged, ${result.open.count} open.\n`);
       }
       if (options.readme) {
         const path = resolve(cwd, options.readme);
-        if (!existsSync(path)) {
-          stderr.write(`${options.readme} not found.\n`);
+        if (!existsSync(path) || !statSync(path).isFile()) {
+          stderr.write(`${options.readme} not found (give the README file, for example --readme README.md).\n`);
           return 1;
         }
         const before = readFileSync(path, 'utf8');
@@ -329,7 +359,7 @@ export async function run(
   }
 }
 
-function setupCard({ options, goal, since, excludeOwners, cwd, stdout, stderr }) {
+function setupCard({ options, user, goal, since, excludeOwners, cwd, stdout, stderr }) {
   if (!existsSync(join(cwd, '.git'))) {
     stderr.write(
       'Run --setup-card inside your profile repository: the repository with the same name as your\n' +
@@ -349,7 +379,7 @@ function setupCard({ options, goal, since, excludeOwners, cwd, stdout, stderr })
     ...excludeOwners.flatMap((name) => ['--exclude-owner', name]),
   ];
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, workflowFor({ card, readme: options.readme, extraArgs }), 'utf8');
+  writeFileSync(path, workflowFor({ user, card, readme: options.readme, extraArgs }), 'utf8');
 
   const lines = [
     `Added ${WORKFLOW_PATH}.`,

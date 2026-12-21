@@ -18,7 +18,9 @@ export function renderCard(result) {
   const { user, merged, open, closedWithoutMerge } = result;
   const rows = [];
   let y = 34;
-  rows.push(`<text x="24" y="${y}" class="title">@${escapeXml(user)} · open-source pull requests</text>`);
+  // Long usernames get a shorter title, so the text stays inside the card.
+  const title = [`@${user} · open-source pull requests`, `@${user} · open-source PRs`, `@${user}`].find((t) => t.length <= 50) ?? `@${user}`;
+  rows.push(`<text x="24" y="${y}" class="title">${escapeXml(title)}</text>`);
 
   y += 46;
   rows.push(`<text x="24" y="${y}" class="big">${merged.count}</text>`);

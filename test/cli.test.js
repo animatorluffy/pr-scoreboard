@@ -276,3 +276,52 @@ test('the README list keeps Windows line endings', async () => {
   const out = replaceSection('a\r\n<!-- pr-scoreboard:start -->\r\n<!-- pr-scoreboard:end -->\r\n', 'one\ntwo');
   assert.equal(out, 'a\r\n<!-- pr-scoreboard:start -->\r\none\r\ntwo\r\n<!-- pr-scoreboard:end -->\r\n');
 });
+
+test('unknown options, options without a value and extra words stop with a message', async () => {
+  const { fetchImpl, calls } = fakeGitHub(routesFor());
+  const cases = [
+    [['octo', '--jsno'], /Unknown option: --jsno/],
+    [['--goall', '100', 'octo'], /Unknown option: --goall/],
+    [['octo', '--card'], /--card needs a value/],
+    [['octo', '--goal', '--json'], /--goal needs a value/],
+    [['octo', 'other'], /not sure what to do with: other/],
+  ];
+  for (const [args, expected] of cases) {
+    const out = capture();
+    assert.equal(await run(args, { stdout: out.stream, stderr: out.stream, env: {}, fetchImpl, now: NOW }), 1, args.join(' '));
+    assert.match(out.read(), expected);
+  }
+  assert.equal(calls.length, 0, 'nothing is fetched before the options are checked');
+  // A negative number is a value, so it gets the --goal message.
+  const out = capture();
+  assert.equal(await run(['octo', '--goal', '-5'], { stdout: out.stream, stderr: out.stream, env: {}, fetchImpl, now: NOW }), 1);
+  assert.match(out.read(), /--goal needs a whole number/);
+});
+
+test('--card makes missing folders, and --readme refuses a folder', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'card-'));
+  const { fetchImpl } = fakeGitHub(routesFor());
+  const out = capture();
+  assert.equal(await run(['octo', '--card', 'images/sub/card.svg'], { stdout: out.stream, stderr: out.stream, env: {}, fetchImpl, now: NOW, cwd: dir }), 0);
+  assert.ok(existsSync(join(dir, 'images/sub/card.svg')));
+  assert.equal(await run(['octo', '--readme', '.'], { stdout: out.stream, stderr: out.stream, env: {}, fetchImpl, now: NOW, cwd: dir }), 1);
+  assert.match(out.read(), /\. not found \(give the README file/);
+});
+
+test('--setup-card quotes file names with spaces and uses a username you give', async () => {
+  const repo = mkdtempSync(join(tmpdir(), 'setup-'));
+  mkdirSync(join(repo, '.git'));
+  const out = capture();
+  assert.equal(await run(['some-one', '--setup-card', '--card', 'my card.svg', '--readme', 'README #1.md'], { stdout: out.stream, stderr: out.stream, env: {}, cwd: repo }), 0);
+  const yaml = readFileSync(join(repo, '.github/workflows/pr-scoreboard.yml'), 'utf8');
+  assert.match(yaml, /run: \|\n\s+npx -y pr-scoreboard@latest some-one --card 'my card\.svg' --readme 'README #1\.md'\n/);
+  assert.match(yaml, /git add 'my card\.svg' 'README #1\.md'/);
+});
+
+test('the card title fits a long username', async () => {
+  const { renderCard } = await import('../src/card.js');
+  const result = { user: 'a'.repeat(39), merged: { count: 1, goal: null, since: null, recent: [] }, open: { count: 0 }, closedWithoutMerge: 0 };
+  const title = renderCard(result).match(/class="title">([^<]*)</)[1];
+  assert.ok(title.length <= 50, title);
+  assert.equal(renderCard({ ...result, user: 'octo' }).match(/class="title">([^<]*)</)[1], '@octo · open-source pull requests');
+});
