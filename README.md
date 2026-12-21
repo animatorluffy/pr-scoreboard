@@ -26,7 +26,7 @@ It only **reads** from GitHub. It never comments on, changes or merges any pull 
 You need [Node.js](https://nodejs.org) 18 or newer. There is nothing else to install.
 
 1. Open a terminal: PowerShell or Terminal, or the terminal in your code editor.
-2. Type `npx pr-scoreboard`, a space, and your GitHub username, then press Enter:
+2. Type `npx pr-scoreboard`, a space, and your GitHub username (or your profile link), then press Enter:
 
 ```sh
 npx pr-scoreboard <your GitHub username>
@@ -35,6 +35,8 @@ npx pr-scoreboard <your GitHub username>
 `npx` downloads the tool and runs it in one step. The first time, it asks `Ok to proceed? (y)`. Type `y` and press Enter.
 
 > **Windows PowerShell:** if you see *"running scripts is disabled on this system"*, type `npx.cmd` instead of `npx`. It is the same tool, started in a way PowerShell allows.
+>
+> When you save the report to a file or pipe it into another command in PowerShell or cmd, the marks are plain ASCII (`+` for ✓, `-` for •, `#` and `.` for the progress bar), because those shells would turn them into garbled characters. On screen, and in Git Bash, it looks as shown here.
 
 Working toward a goal, like 100 merged pull requests this year? Add `--goal` and `--since`:
 
@@ -243,7 +245,7 @@ Then follow steps 4 and 5 above.
 | `--card <file.svg>` | Save a card (an SVG picture) of your score for your GitHub profile, instead of printing the report. |
 | `--readme <file>` | Write your merged pull requests as a list of links into this file, between the `pr-scoreboard` marker lines, instead of printing the report. |
 | `--setup-card` | Inside your profile repository: add the workflow that updates the card (and the `--readme` list) every day. Uses `--goal`, `--since`, `--exclude-owner`, `--card` and `--readme` if you give them. |
-| `--json` | Print the result as JSON (a format other programs can read) instead of text. |
+| `--json` | Print the result as JSON (a format other programs can read) instead of text. With `--card` or `--readme`, the JSON is printed too, and the "Saved" line goes to stderr. |
 | `-h`, `--help` | Show the help. |
 | `-v`, `--version` | Show the version. |
 

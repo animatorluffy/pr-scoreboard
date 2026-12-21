@@ -1,7 +1,12 @@
 #!/usr/bin/env node
 import { run } from '../src/cli.js';
+import { asciiStream, needsAscii } from '../src/plain.js';
 
-run(process.argv.slice(2)).then(
+const argv = process.argv.slice(2);
+const json = argv.includes('--json');
+const output = (stream, asJson) => (needsAscii(stream) ? asciiStream(stream, { json: asJson }) : stream);
+
+run(argv, { stdout: output(process.stdout, json), stderr: output(process.stderr, false) }).then(
   (code) => {
     process.exitCode = code;
   },

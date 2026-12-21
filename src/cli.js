@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { renderCard } from './card.js';
 import { createClient, GitHubError, repoFromApiUrl } from './github.js';
@@ -48,34 +48,42 @@ const README_MERGED = 10;
 export const MANY_OPEN_IN_ONE_PROJECT = 3;
 const DEFAULT_CARD = 'pr-scoreboard.svg';
 
+// Options that take a value, and the key each one sets.
+const VALUE_OPTIONS = { '--goal': 'goal', '--card': 'card', '--readme': 'readme', '--since': 'since', '--exclude-owner': 'excludeOwners' };
+
 export function parseArgs(argv) {
   const options = { json: false, help: false, version: false, setupCard: false, excludeOwners: [] };
   const rest = [];
+  const set = (key, value) => {
+    if (key === 'excludeOwners') options.excludeOwners.push(...String(value).split(','));
+    else options[key] = value;
+  };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
+    const eq = arg.indexOf('=');
+    const name = arg.startsWith('--') && eq > 0 ? arg.slice(0, eq) : arg;
     if (arg === '--json') options.json = true;
     else if (arg === '-h' || arg === '--help') options.help = true;
     else if (arg === '-v' || arg === '--version') options.version = true;
-    else if (arg === '--goal') options.goal = argv[++i];
-    else if (arg.startsWith('--goal=')) options.goal = arg.slice('--goal='.length);
-    else if (arg === '--card') options.card = argv[++i];
-    else if (arg.startsWith('--card=')) options.card = arg.slice('--card='.length);
-    else if (arg === '--readme') options.readme = argv[++i];
-    else if (arg.startsWith('--readme=')) options.readme = arg.slice('--readme='.length);
     else if (arg === '--setup-card') options.setupCard = true;
-    else if (arg === '--exclude-owner') options.excludeOwners.push(...String(argv[++i] ?? '').split(','));
-    else if (arg.startsWith('--exclude-owner=')) options.excludeOwners.push(...arg.slice('--exclude-owner='.length).split(','));
-    else if (arg === '--since') options.since = argv[++i];
-    else if (arg.startsWith('--since=')) options.since = arg.slice('--since='.length);
+    else if (VALUE_OPTIONS[name] && name !== arg) set(VALUE_OPTIONS[name], arg.slice(eq + 1));
+    else if (VALUE_OPTIONS[name]) {
+      // "--card" at the end, or followed by another option, has no value.
+      const value = argv[i + 1];
+      if (value === undefined || value.startsWith('--')) (options.missingValue ??= []).push(arg);
+      else set(VALUE_OPTIONS[name], argv[++i]);
+    } else if (arg.startsWith('-')) (options.unknown ??= []).push(arg);
     else rest.push(arg);
   }
   options.user = rest[0];
+  if (rest.length > 1) options.extra = rest.slice(1);
   return options;
 }
 
 export function normalizeUser(input) {
   const text = String(input ?? '').trim();
-  const fromUrl = text.match(/^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w-]+)\/?$/i);
+  // A profile link, also with ?tab=repositories or #top after it.
+  const fromUrl = text.match(/^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w-]+)\/?(?:[?#].*)?$/i);
   const login = fromUrl ? fromUrl[1] : text.replace(/^@/, '');
   return /^[a-z\d](?:[a-z\d-]{0,38})$/i.test(login) ? login : null;
 }
@@ -175,6 +183,19 @@ export async function run(
     return 0;
   }
 
+  if (options.unknown) {
+    stderr.write(`Unknown option: ${options.unknown.join(', ')}. Run with --help to see the options.\n`);
+    return 1;
+  }
+  if (options.missingValue) {
+    stderr.write(`${options.missingValue.join(', ')} needs a value, for example --goal 100 or --card scoreboard.svg.\n`);
+    return 1;
+  }
+  if (options.extra) {
+    stderr.write(`Give one GitHub username; not sure what to do with: ${options.extra.join(' ')}\n`);
+    return 1;
+  }
+
   let goal;
   if (options.goal !== undefined) {
     goal = Number(options.goal);
@@ -188,6 +209,10 @@ export async function run(
   const realDate = (text) => !Number.isNaN(Date.parse(text)) && new Date(text).toISOString().slice(0, 10) === text;
   if (since !== undefined && !(/^\d{4}-\d{2}-\d{2}$/.test(since) && realDate(since))) {
     stderr.write('--since needs a date like 2026-01-31\n');
+    return 1;
+  }
+  if (since !== undefined && Date.parse(since) > now) {
+    stderr.write(`--since ${since} is in the future, so nothing would count. Give a date in the past.\n`);
     return 1;
   }
 
@@ -209,8 +234,22 @@ export async function run(
     stderr.write('--readme needs a file name, for example --readme README.md\n');
     return 1;
   }
+  // Checked before anything is fetched, and before a card is written.
+  const readmePath = options.readme === undefined ? null : resolve(cwd, options.readme);
+  if (readmePath && !options.setupCard && (!existsSync(readmePath) || !statSync(readmePath).isFile())) {
+    const what = existsSync(readmePath) ? 'is a folder' : 'not found';
+    stderr.write(`${options.readme} ${what} (give the README file, for example --readme README.md).\n`);
+    return 1;
+  }
 
-  if (options.setupCard) return setupCard({ options, goal, since, excludeOwners, cwd, stdout, stderr });
+  if (options.setupCard) {
+    const user = options.user === undefined ? null : normalizeUser(options.user);
+    if (options.user !== undefined && !user) {
+      stderr.write(`"${options.user}" does not look like a GitHub username.\n`);
+      return 1;
+    }
+    return setupCard({ options, user, goal, since, excludeOwners, cwd, stdout, stderr });
+  }
 
   const token = env.GITHUB_TOKEN || env.GH_TOKEN;
   const client = createClient({ token, fetchImpl });
@@ -295,17 +334,18 @@ export async function run(
     };
 
     if (countsOnly) {
+      // With --json, stdout holds only the JSON, so the notes go to stderr.
+      const note = options.json ? stderr : stdout;
       if (options.card) {
-        writeFileSync(resolve(cwd, options.card), renderCard(result), 'utf8');
+        const cardPath = resolve(cwd, options.card);
+        // A card in a folder that does not exist yet, like images/card.svg.
+        mkdirSync(dirname(cardPath), { recursive: true });
+        writeFileSync(cardPath, renderCard(result), 'utf8');
         const goalText = goal ? ` of ${goal}` : '';
-        stdout.write(`Saved ${options.card}: ${result.merged.count}${goalText} merged, ${result.open.count} open.\n`);
+        note.write(`Saved ${options.card}: ${result.merged.count}${goalText} merged, ${result.open.count} open.\n`);
       }
       if (options.readme) {
-        const path = resolve(cwd, options.readme);
-        if (!existsSync(path)) {
-          stderr.write(`${options.readme} not found.\n`);
-          return 1;
-        }
+        const path = readmePath;
         const before = readFileSync(path, 'utf8');
         const after = replaceSection(before, renderList(result, mergedSorted.slice(0, README_MERGED)));
         if (after === null) {
@@ -313,8 +353,9 @@ export async function run(
           return 1;
         }
         if (after !== before) writeFileSync(path, after, 'utf8');
-        stdout.write(`${after === before ? 'No change to' : 'Updated'} ${options.readme}: ${result.merged.count} merged.\n`);
+        note.write(`${after === before ? 'No change to' : 'Updated'} ${options.readme}: ${result.merged.count} merged.\n`);
       }
+      if (options.json) stdout.write(`${JSON.stringify(result, null, 2)}\n`);
       return 0;
     }
     if (options.json) stdout.write(`${JSON.stringify(result, null, 2)}\n`);
@@ -329,7 +370,7 @@ export async function run(
   }
 }
 
-function setupCard({ options, goal, since, excludeOwners, cwd, stdout, stderr }) {
+function setupCard({ options, user, goal, since, excludeOwners, cwd, stdout, stderr }) {
   if (!existsSync(join(cwd, '.git'))) {
     stderr.write(
       'Run --setup-card inside your profile repository: the repository with the same name as your\n' +
@@ -349,7 +390,7 @@ function setupCard({ options, goal, since, excludeOwners, cwd, stdout, stderr })
     ...excludeOwners.flatMap((name) => ['--exclude-owner', name]),
   ];
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, workflowFor({ card, readme: options.readme, extraArgs }), 'utf8');
+  writeFileSync(path, workflowFor({ user, card, readme: options.readme, extraArgs }), 'utf8');
 
   const lines = [
     `Added ${WORKFLOW_PATH}.`,
@@ -363,7 +404,8 @@ function setupCard({ options, goal, since, excludeOwners, cwd, stdout, stderr })
     `   After a minute, ${card} appears in the repository. From then on it updates every day.`,
     '3. Add this line to README.md where the card should go:',
     '',
-    `   [![My open-source pull requests](${card})](https://www.npmjs.com/package/pr-scoreboard)`,
+    // A space ends a Markdown link, so "my card.svg" is written my%20card.svg (and "#" as %23).
+    `   [![My open-source pull requests](${encodeURI(card).replace(/#/g, '%23')})](https://www.npmjs.com/package/pr-scoreboard)`,
   ];
   if (options.readme) {
     lines.push('', `   And these two lines in ${options.readme} where the list of merged pull requests should go:`, '', `   ${START}`, `   ${END}`);

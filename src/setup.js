@@ -3,10 +3,14 @@
 
 export const WORKFLOW_PATH = '.github/workflows/pr-scoreboard.yml';
 
-export function workflowFor({ card, readme, extraArgs = [] }) {
-  const outputs = [card && `--card ${card}`, readme && `--readme ${readme}`].filter(Boolean);
-  const files = [card, readme].filter(Boolean).join(' ');
-  const args = ['${{ github.repository_owner }}', ...extraArgs, ...outputs].join(' ');
+// File names go into a shell command, so names with spaces or other special
+// characters are quoted.
+const shellArg = (text) => (/^[\w./@-]+$/.test(text) ? text : `'${String(text).replace(/'/g, `'\\''`)}'`);
+
+export function workflowFor({ user = null, card, readme, extraArgs = [] }) {
+  const outputs = [card && `--card ${shellArg(card)}`, readme && `--readme ${shellArg(readme)}`].filter(Boolean);
+  const files = [card, readme].filter(Boolean).map(shellArg).join(' ');
+  const args = [user ?? '${{ github.repository_owner }}', ...extraArgs.map(shellArg), ...outputs].join(' ');
   return `name: PR scoreboard
 on:
   schedule:
@@ -22,7 +26,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - run: npx -y pr-scoreboard@latest ${args}
+      - run: |
+          npx -y pr-scoreboard@latest ${args}
         env:
           GITHUB_TOKEN: \${{ secrets.GITHUB_TOKEN }}
       - run: |

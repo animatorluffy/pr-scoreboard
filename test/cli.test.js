@@ -276,3 +276,85 @@ test('the README list keeps Windows line endings', async () => {
   const out = replaceSection('a\r\n<!-- pr-scoreboard:start -->\r\n<!-- pr-scoreboard:end -->\r\n', 'one\ntwo');
   assert.equal(out, 'a\r\n<!-- pr-scoreboard:start -->\r\none\r\ntwo\r\n<!-- pr-scoreboard:end -->\r\n');
 });
+
+test('unknown options, options without a value and extra words stop with a message', async () => {
+  const { fetchImpl, calls } = fakeGitHub(routesFor());
+  const cases = [
+    [['octo', '--jsno'], /Unknown option: --jsno/],
+    [['--goall', '100', 'octo'], /Unknown option: --goall/],
+    [['octo', '--card'], /--card needs a value/],
+    [['octo', '--goal', '--json'], /--goal needs a value/],
+    [['octo', 'other'], /not sure what to do with: other/],
+  ];
+  for (const [args, expected] of cases) {
+    const out = capture();
+    assert.equal(await run(args, { stdout: out.stream, stderr: out.stream, env: {}, fetchImpl, now: NOW }), 1, args.join(' '));
+    assert.match(out.read(), expected);
+  }
+  assert.equal(calls.length, 0, 'nothing is fetched before the options are checked');
+  // A negative number is a value, so it gets the --goal message.
+  const out = capture();
+  assert.equal(await run(['octo', '--goal', '-5'], { stdout: out.stream, stderr: out.stream, env: {}, fetchImpl, now: NOW }), 1);
+  assert.match(out.read(), /--goal needs a whole number/);
+});
+
+test('--card makes missing folders, and --readme refuses a folder', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'card-'));
+  const { fetchImpl } = fakeGitHub(routesFor());
+  const out = capture();
+  assert.equal(await run(['octo', '--card', 'images/sub/card.svg'], { stdout: out.stream, stderr: out.stream, env: {}, fetchImpl, now: NOW, cwd: dir }), 0);
+  assert.ok(existsSync(join(dir, 'images/sub/card.svg')));
+  assert.equal(await run(['octo', '--readme', '.'], { stdout: out.stream, stderr: out.stream, env: {}, fetchImpl, now: NOW, cwd: dir }), 1);
+  assert.match(out.read(), /\. is a folder \(give the README file/);
+});
+
+test('--setup-card quotes file names with spaces and uses a username you give', async () => {
+  const repo = mkdtempSync(join(tmpdir(), 'setup-'));
+  mkdirSync(join(repo, '.git'));
+  const out = capture();
+  assert.equal(await run(['some-one', '--setup-card', '--card', 'my card.svg', '--readme', 'README #1.md'], { stdout: out.stream, stderr: out.stream, env: {}, cwd: repo }), 0);
+  const yaml = readFileSync(join(repo, '.github/workflows/pr-scoreboard.yml'), 'utf8');
+  assert.match(yaml, /run: \|\n\s+npx -y pr-scoreboard@latest some-one --card 'my card\.svg' --readme 'README #1\.md'\n/);
+  assert.match(yaml, /git add 'my card\.svg' 'README #1\.md'/);
+  assert.match(out.read(), /\(my%20card\.svg\)\]/);
+});
+
+test('the card title fits a long username', async () => {
+  const { renderCard } = await import('../src/card.js');
+  const result = { user: 'a'.repeat(39), merged: { count: 1, goal: null, since: null, recent: [] }, open: { count: 0 }, closedWithoutMerge: 0 };
+  const title = renderCard(result).match(/class="title">([^<]*)</)[1];
+  assert.ok(title.length <= 50, title);
+  assert.equal(renderCard({ ...result, user: 'octo' }).match(/class="title">([^<]*)</)[1], '@octo · open-source pull requests');
+});
+
+test('a profile link with ?tab= works, an organization is refused, and a future --since is refused', async () => {
+  const { normalizeUser } = await import('../src/cli.js');
+  assert.equal(normalizeUser('https://github.com/octo?tab=repositories'), 'octo');
+  assert.equal(normalizeUser('github.com/octo#top'), 'octo');
+  const routes = routesFor();
+  routes[`${API}/users/acme`] = { login: 'acme', type: 'Organization' };
+  const { fetchImpl, calls } = fakeGitHub(routes);
+  const out = capture();
+  assert.equal(await run(['acme'], { stdout: out.stream, stderr: out.stream, env: {}, fetchImpl, now: NOW }), 1);
+  assert.match(out.read(), /"acme" is an organization/);
+  assert.ok(!calls.some((url) => url.includes('/search/')), 'no searches for an organization');
+  const later = capture();
+  assert.equal(await run(['octo', '--since', '2099-01-01'], { stdout: later.stream, stderr: later.stream, env: {}, fetchImpl, now: NOW }), 1);
+  assert.match(later.read(), /in the future/);
+});
+
+test('--json with --card prints only JSON on stdout, and a missing README is caught before any request', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'json-'));
+  const { fetchImpl, calls } = fakeGitHub(routesFor());
+  const out = capture();
+  const err = capture();
+  assert.equal(await run(['octo', '--card', 'c.svg', '--json'], { stdout: out.stream, stderr: err.stream, env: {}, fetchImpl, now: NOW, cwd: dir }), 0);
+  assert.equal(JSON.parse(out.read()).merged.count, 3);
+  assert.match(err.read(), /Saved c\.svg/);
+  const before = calls.length;
+  const miss = capture();
+  assert.equal(await run(['octo', '--card', 'd.svg', '--readme', 'NOPE.md'], { stdout: miss.stream, stderr: miss.stream, env: {}, fetchImpl, now: NOW, cwd: dir }), 1);
+  assert.match(miss.read(), /NOPE\.md not found/);
+  assert.equal(calls.length, before, 'nothing fetched');
+  assert.ok(!existsSync(join(dir, 'd.svg')), 'no card written');
+});
