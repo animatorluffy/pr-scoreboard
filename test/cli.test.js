@@ -305,7 +305,7 @@ test('--card makes missing folders, and --readme refuses a folder', async () => 
   assert.equal(await run(['octo', '--card', 'images/sub/card.svg'], { stdout: out.stream, stderr: out.stream, env: {}, fetchImpl, now: NOW, cwd: dir }), 0);
   assert.ok(existsSync(join(dir, 'images/sub/card.svg')));
   assert.equal(await run(['octo', '--readme', '.'], { stdout: out.stream, stderr: out.stream, env: {}, fetchImpl, now: NOW, cwd: dir }), 1);
-  assert.match(out.read(), /\. not found \(give the README file/);
+  assert.match(out.read(), /\. is a folder \(give the README file/);
 });
 
 test('--setup-card quotes file names with spaces and uses a username you give', async () => {

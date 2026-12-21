@@ -237,7 +237,8 @@ export async function run(
   // Checked before anything is fetched, and before a card is written.
   const readmePath = options.readme === undefined ? null : resolve(cwd, options.readme);
   if (readmePath && !options.setupCard && (!existsSync(readmePath) || !statSync(readmePath).isFile())) {
-    stderr.write(`${options.readme} not found (give the README file, for example --readme README.md).\n`);
+    const what = existsSync(readmePath) ? 'is a folder' : 'not found';
+    stderr.write(`${options.readme} ${what} (give the README file, for example --readme README.md).\n`);
     return 1;
   }
 
